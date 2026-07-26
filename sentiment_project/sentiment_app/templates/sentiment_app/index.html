@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+{% load static %}
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SentiScope — AI Sentiment Analyzer</title>
+
+  <!-- Google Fonts: Syne (display) + DM Sans (body) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+
+  <!-- Bootstrap 5 -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
+
+  <!-- Bootstrap Icons -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet"/>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <!-- Our custom CSS -->
+  <link rel="stylesheet" href="{% static 'sentiment_app/css/style.css' %}"/>
+</head>
+
+<body>
+
+<!-- ═══════════════════════════════════════════════════
+     HERO / HEADER
+════════════════════════════════════════════════════ -->
+<header class="site-header">
+  <div class="header-content">
+    <div class="logo-pill">
+      <span class="logo-icon">🧠</span>
+      <span class="logo-text">SentiScope</span>
+    </div>
+    <p class="header-tagline">NLP-Powered Sentiment Intelligence</p>
+  </div>
+  <!-- Floating blobs for depth -->
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+</header>
+
+<!-- ═══════════════════════════════════════════════════
+     MAIN CONTAINER
+════════════════════════════════════════════════════ -->
+<main class="main-content">
+<div class="container">
+
+  <!-- ── Row 1: Input Card ─────────────────────── -->
+  <div class="row justify-content-center mb-4">
+    <div class="col-lg-8 col-md-10">
+
+      <div class="glass-card input-card">
+        <div class="card-header-custom">
+          <h2 class="card-title">Analyze Text Sentiment</h2>
+          <p class="card-subtitle">Paste or type any text — a tweet, review, sentence, or paragraph.</p>
+        </div>
+
+        <!-- Analysis Form -->
+        <form method="POST" action="/" id="sentimentForm" novalidate>
+          {% csrf_token %}
+
+          <!-- Error message -->
+          {% if error %}
+          <div class="alert-custom alert-error fade-in" role="alert">
+            <span class="alert-icon">⚠️</span>
+            <span>{{ error }}</span>
+          </div>
+          {% endif %}
+
+          <!-- Textarea -->
+          <div class="input-wrapper">
+            <label class="input-label" for="input_text">
+              <i class="bi bi-chat-quote-fill"></i> Your Text
+            </label>
+            <textarea
+              id="input_text"
+              name="input_text"
+              class="custom-textarea"
+              rows="5"
+              maxlength="2000"
+              placeholder="e.g. 'I absolutely love this product! It changed my life.' 😊"
+            >{% if result %}{{ result.input_text }}{% endif %}</textarea>
+            <div class="char-counter">
+              <span id="charCount">0</span> / 2000 characters
+            </div>
+          </div>
+
+          <!-- Submit Button -->
+          <button type="submit" class="btn-analyze" id="analyzeBtn">
+            <span class="btn-text">
+              <i class="bi bi-lightning-charge-fill"></i>
+              Analyze Sentiment
+            </span>
+            <span class="btn-loading" style="display:none;">
+              <span class="spinner"></span> Analyzing...
+            </span>
+          </button>
+        </form>
+      </div><!-- /input-card -->
+
+    </div>
+  </div>
+
+  <!-- ── Row 2: Result Card (only shown after analysis) ── -->
+  {% if result %}
+  <div class="row justify-content-center mb-4 fade-in" id="resultSection">
+    <div class="col-lg-8 col-md-10">
+
+      <div class="glass-card result-card result-{{ result.css_class }}">
+        <!-- Big Emoji -->
+        <div class="result-emoji-wrap">
+          <span class="result-emoji bounce">{{ result.emoji }}</span>
+        </div>
+
+        <!-- Verdict -->
+        <h3 class="result-verdict">
+          This text is
+          <span class="verdict-badge badge-{{ result.css_class }}">{{ result.sentiment }}</span>
+        </h3>
+
+        <!-- Scores Row -->
+        <div class="scores-row">
+          <!-- Polarity Score -->
+          <div class="score-box">
+            <div class="score-label">
+              <i class="bi bi-graph-up-arrow"></i> Polarity Score
+            </div>
+            <div class="score-value">{{ result.polarity }}</div>
+            <div class="score-range">Range: −1.0 (😡) → +1.0 (😊)</div>
+            <div class="progress-track">
+              <!-- Map polarity (-1 to +1) to width (0% to 100%) -->
+              <div class="progress-fill fill-{{ result.css_class }}"
+                   style="width: {{ result.polarity_pct }}%"></div>
+            </div>
+          </div>
+
+          <!-- Subjectivity Score -->
+          <div class="score-box">
+            <div class="score-label">
+              <i class="bi bi-person-heart"></i> Subjectivity Score
+            </div>
+            <div class="score-value">{{ result.subjectivity }}</div>
+            <div class="score-range">Range: 0.0 (Objective) → 1.0 (Subjective)</div>
+            <div class="progress-track">
+              <div class="progress-fill fill-subj"
+                   style="width: {% widthratio result.subjectivity 1 100 %}%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Explanation -->
+        <div class="result-explanation">
+          {% if result.sentiment == 'Positive' %}
+            <i class="bi bi-stars"></i>
+            The text carries an <strong>upbeat, optimistic tone</strong>. Words signal happiness, approval, or enthusiasm.
+          {% elif result.sentiment == 'Negative' %}
+            <i class="bi bi-cloud-rain-fill"></i>
+            The text carries a <strong>critical or pessimistic tone</strong>. Words signal dissatisfaction, frustration, or sadness.
+          {% else %}
+            <i class="bi bi-balance-scale"></i>
+            The text is <strong>balanced or factual</strong>. It lacks strong emotional cues — neither clearly positive nor negative.
+          {% endif %}
+        </div>
+      </div><!-- /result-card -->
+
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── Row 3: Chart + History (2 columns) ──────── -->
+  {% if history %}
+  <div class="row justify-content-center mb-5 fade-in">
+
+    <!-- Chart -->
+    <div class="col-lg-5 col-md-10 mb-4">
+      <div class="glass-card chart-card">
+        <div class="card-header-custom">
+          <h4 class="card-title-sm">
+            <i class="bi bi-bar-chart-line-fill"></i> Polarity Trend
+          </h4>
+          <p class="card-subtitle-sm">Last {{ history|length }} analyses</p>
+        </div>
+        <div class="chart-container">
+          <canvas id="polarityChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- History Table -->
+    <div class="col-lg-5 col-md-10 mb-4">
+      <div class="glass-card history-card">
+        <div class="card-header-custom d-flex justify-content-between align-items-start">
+          <div>
+            <h4 class="card-title-sm">
+              <i class="bi bi-clock-history"></i> Recent History
+            </h4>
+            <p class="card-subtitle-sm">Last 5 analyses</p>
+          </div>
+          <!-- Clear history button -->
+          <form method="POST" action="{% url 'clear_history' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn-clear" title="Clear history">
+              <i class="bi bi-trash3"></i>
+            </button>
+          </form>
+        </div>
+
+        <div class="history-list">
+          {% for item in history %}
+          <div class="history-item">
+            <div class="history-emoji">
+              {% if item.sentiment == 'Positive' %}😊{% elif item.sentiment == 'Negative' %}😡{% else %}😐{% endif %}
+            </div>
+            <div class="history-body">
+              <p class="history-text">{{ item.input_text|truncatechars:55 }}</p>
+              <div class="history-meta">
+                <span class="badge-sm badge-{{ item.sentiment|lower }}">{{ item.sentiment }}</span>
+                <span class="history-score">score: {{ item.polarity }}</span>
+                <span class="history-time">{{ item.created_at|timesince }} ago</span>
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /row -->
+  {% endif %}
+
+  <!-- ── Row 4: How It Works ──────────────────────── -->
+  <div class="row justify-content-center mb-5">
+    <div class="col-lg-10">
+      <div class="glass-card explainer-card">
+        <h4 class="explainer-title">
+          <i class="bi bi-lightbulb-fill"></i> How Does This Work?
+        </h4>
+        <div class="row g-4 mt-1">
+
+          <div class="col-md-4">
+            <div class="explainer-step">
+              <div class="step-num">01</div>
+              <h6>You Enter Text</h6>
+              <p>Any text — a review, tweet, sentence, or paragraph — is submitted via the form above.</p>
+            </div>
+          </div>
+
+          <div class="col-md-4">
+            <div class="explainer-step">
+              <div class="step-num">02</div>
+              <h6>NLP Processes It</h6>
+              <p><strong>TextBlob</strong> tokenises the text, looks up each word in a pre-trained sentiment lexicon, and calculates polarity.</p>
+            </div>
+          </div>
+
+          <div class="col-md-4">
+            <div class="explainer-step">
+              <div class="step-num">03</div>
+              <h6>You See the Result</h6>
+              <p>The polarity score (−1 to +1) determines Positive / Neutral / Negative, displayed with a score and chart.</p>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /container -->
+</main>
+
+<!-- Footer -->
+<footer class="site-footer-bar">
+  <p>Built with 🐍 Django &nbsp;·&nbsp; 🧠 TextBlob NLP &nbsp;·&nbsp; 📊 Chart.js &nbsp;·&nbsp; 💅 Bootstrap 5</p>
+</footer>
+
+<!-- ═══════════════════════════════════════════════════
+     SCRIPTS
+════════════════════════════════════════════════════ -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="{% static 'sentiment_app/js/app.js' %}"></script>
+
+<!-- Inline: Chart.js initialisation (needs Django template data) -->
+{% if history %}
+<script>
+(function() {
+  // Data injected from Django views.py
+  const labels = {{ chart_labels|safe }};
+  const data   = {{ chart_data|safe }};
+
+  const ctx = document.getElementById('polarityChart');
+  if (!ctx) return;
+
+  // Choose point colors based on value
+  const pointColors = data.map(v =>
+    v > 0.05  ? '#10b981' :   // green  = positive
+    v < -0.05 ? '#ef4444' :   // red    = negative
+                '#f59e0b'     // amber  = neutral
+  );
+
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: 'Polarity Score',
+        data: data,
+        borderColor: '#6366f1',
+        backgroundColor: 'rgba(99,102,241,0.12)',
+        pointBackgroundColor: pointColors,
+        pointBorderColor: '#fff',
+        pointRadius: 7,
+        pointHoverRadius: 10,
+        tension: 0.4,
+        fill: true,
+        borderWidth: 2.5,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: ctx => {
+              const v = ctx.raw;
+              const label = v > 0.05 ? '😊 Positive' : v < -0.05 ? '😡 Negative' : '😐 Neutral';
+              return ` ${label}  (${v})`;
+            }
+          }
+        }
+      },
+      scales: {
+        y: {
+          min: -1, max: 1,
+          grid: { color: 'rgba(255,255,255,0.06)' },
+          ticks: {
+            color: '#94a3b8',
+            callback: v => v > 0 ? `+${v}` : v,
+          }
+        },
+        x: {
+          grid: { color: 'rgba(255,255,255,0.06)' },
+          ticks: { color: '#94a3b8' }
+        }
+      }
+    }
+  });
+})();
+</script>
+{% endif %}
+
+</body>
+</html>
